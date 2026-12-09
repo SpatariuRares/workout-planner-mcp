@@ -1,0 +1,4 @@
+node_modules/
+mcp-server.js
+mcp-server.js.meta.json
+coverage/

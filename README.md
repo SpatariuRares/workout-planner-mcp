@@ -12,7 +12,7 @@ It is a separate download: the plugin works without it.
 ## Setup
 
 ```bash
-git clone --recurse-submodules <this repository> workout-planner-mcp
+git clone --recurse-submodules https://github.com/SpatariuRares/workout-planner-mcp.git workout-planner-mcp
 cd workout-planner-mcp
 npm ci
 npm run build

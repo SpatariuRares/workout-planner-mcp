@@ -1,4 +1,7 @@
 import {
+  existsSync,
+  readFileSync,
+  readdirSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -164,5 +167,80 @@ describe("fsVault", () => {
     expect(JSON.stringify(result.content)).toContain(
       `Can't read the plugin settings at ${join(vaultPath, DATA_JSON)}`,
     );
+  });
+});
+
+describe("start_new_program on disk", () => {
+  let connection: Connection | undefined;
+  let vaultPath: string | undefined;
+  afterEach(async () => {
+    await connection?.close();
+    connection = undefined;
+    if (vaultPath) rmSync(vaultPath, { recursive: true, force: true });
+    vaultPath = undefined;
+  });
+
+  const LOG = [
+    HEADER,
+    "2026-11-02T10:00:00.000Z,Squat,5,100,500,,Day 1,1762077600000,,,kg",
+    "2026-11-04T10:00:00.000Z,Row,8,60,480,,Other,1762250400000,,,kg",
+  ].join("\n");
+
+  async function call(path: string, args: Record<string, unknown>) {
+    connection ??= await connect(fsVault(path));
+    const result = await connection.client.callTool({ name: "start_new_program", arguments: args });
+    expect(result.isError).toBeFalsy();
+    return result.structuredContent as {
+      status: string;
+      plan: { token: string };
+      moved?: string[];
+      created?: string[];
+    };
+  }
+
+  const read = (path: string) => readFileSync(join(vaultPath as string, path), "utf8");
+
+  it("archives the notes, rewrites links, creates the new days and backs up the log", async () => {
+    vaultPath = makeVault({
+      [DATA_JSON]: JSON.stringify({
+        csvLogFilePath: "Log/workout_logs.csv",
+        exerciseFolderPath: "Exercises",
+        currentProgramFolder: "Workouts",
+        programArchiveFolder: "Archive",
+      }),
+      "Log/workout_logs.csv": LOG,
+      "Exercises/Squat.md": "---\naliases: [Back squat]\n---\n",
+      "Workouts/Day 1.md": "# Day 1\n\n```workout-sets\nexercise: Squat\n```\n",
+      "Home.md": "This week: [[Day 1]] and [plan](Workouts/Day%201.md)\n",
+    });
+    const days = [{ name: "Day 1", blocks: [{ type: "workout-sets", params: { exercise: "Back squat" } }] }];
+
+    const preview = await call(vaultPath, { archiveName: "Block A", days });
+    expect(preview.status).toBe("preview");
+    expect(existsSync(join(vaultPath, "Archive"))).toBe(false);
+    expect(read("Log/workout_logs.csv")).toBe(LOG);
+
+    const done = await call(vaultPath, { archiveName: "Block A", days, token: preview.plan.token });
+
+    expect(done.status).toBe("done");
+    expect(done.moved).toEqual(["Workouts/Day 1.md"]);
+    expect(done.created).toEqual(["Workouts/Day 1.md"]);
+    const archived = read("Archive/Block A/Day 1.md");
+    const id = /^id: (\S+)$/m.exec(archived)?.[1];
+    expect(id).toBeTruthy();
+    expect(archived).toContain("exercise: Squat");
+    // The new Day 1 names the page, not the alias
+    expect(read("Workouts/Day 1.md")).toContain("exercise: Squat");
+    // Links still find the archived note, even with a new "Day 1" in Workouts
+    expect(read("Home.md")).toBe(
+      "This week: [[Archive/Block A/Day 1|Day 1]] and [plan](Archive/Block%20A/Day%201.md)\n",
+    );
+    // The legacy set received the note's id, after a backup of the log
+    const log = read("Log/workout_logs.csv");
+    expect(log.split("\n")[0]).toContain("workoutId");
+    expect(log).toContain(`Day 1,1762077600000,,standard,${id},kg`);
+    const backups = readdirSync(join(vaultPath, "Log")).filter((n) => n.includes(".backup-"));
+    expect(backups).toHaveLength(1);
+    expect(read(`Log/${backups[0]}`)).toBe(LOG);
   });
 });

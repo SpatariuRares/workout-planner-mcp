@@ -1,6 +1,6 @@
 # Workout Planner MCP server
 
-An MCP server that lets an agent such as Claude Code read your training through the [Workout Planner](https://github.com/SpatariuRares/obsidian-workout-plugin) Obsidian plugin's own rules, so its figures match your tables and charts. It reads the vault from disk: Obsidian can stay closed, nothing goes over the network, and it never writes to your vault. It takes the log path, the exercise folder and the weight unit from the plugin's settings.
+An MCP server that lets an agent such as Claude Code read your training through the [Workout Planner](https://github.com/SpatariuRares/obsidian-workout-plugin) Obsidian plugin's own rules, so its figures match your tables and charts. It reads the vault from disk: Obsidian can stay closed and nothing goes over the network. Only one tool writes to your vault, `start_new_program`, and only after you confirm; every other tool only reads. It takes the log path, the exercise folder, the weight unit and the program folders from the plugin's settings.
 
 It is a separate download: the plugin works without it.
 
@@ -39,6 +39,19 @@ The server is built from the plugin's code, which this repository holds as a git
 ### Exercise names and the form
 
 `resolve_exercise` tells which exercise page a name means: the page a name or alias finds, with its aliases and type; the pages that all claim the name, when more than one does (none is picked); or, when no page answers to it, the closest pages. When `last_sets`, `last_time`, `exercise_progress` or `personal_records` gets a name no page answers to and your client can show a form, it asks you which page you meant, offering the closest pages, "Create a new page" and "Keep as typed". Picking a page reads that page's sets; any other answer, or closing the form, reads the name as typed, and the answer says so. Nothing is written either way: no alias is added and no page is created. A client that can't show forms gets the closest pages in the answer, so the agent can ask you in the chat, and a name two pages claim is reported, never asked about.
+
+### Starting a new program
+
+`start_new_program` does what the plugin's "Start new program" does, with the plugin's own rules: the workout notes of the current-program folder move to a new archive folder (named by the archive name you give, or the plugin's name pattern), each note gets its workout note id and the sets logged without one receive it, the new plan's day notes are created with their blocks (`days`, each with a name and its `workout-sets`, `workout-chart`, `workout-timer`, `workout-session` or `workout-duration` blocks), and the index notes are written when the plugin's setting (or `writeIndex`) says so.
+
+It is the only tool that changes your vault, so **close Obsidian while it runs**: Obsidian would not see the files change under it.
+
+- The first call returns a preview of what would move and what would be created, the days' errors and warnings, and a token, and changes nothing.
+- If your client can show forms, it asks you to confirm the preview; accepting applies exactly that plan, declining or closing the form changes nothing. Otherwise the agent shows you the preview and calls the tool again with the same arguments and the preview's `token`.
+- If anything changed since the preview (a note added or edited, other arguments, a wrong token), nothing changes and you get a new preview with a new token. A plan with a day error, or with no current-program folder, is never applied.
+- Moving a note rewrites the links to it in your other notes (`[[wikilinks]]` with headings and aliases, embeds, markdown links, links in the frontmatter, not links in code), so they keep pointing to the archived note even when a new day note gets the same name.
+- The workout log is backed up next to itself before the sets receive their ids, as the plugin does.
+- If a step fails, the answer says which notes were already moved or created and which step failed; nothing is retried.
 
 ## Skill
 

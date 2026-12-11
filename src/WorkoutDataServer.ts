@@ -14,7 +14,9 @@ import {
   trainingDay,
 } from "@app/services/history/TrainingHistory";
 import { FormatUtils } from "@app/utils/FormatUtils";
+import type { ProgramArchiveDeps } from "@app/services/programs/ProgramArchive";
 import { registerHistoryTools } from "./historyTools";
+import { registerProgramTools } from "./programTools";
 import { TaskStore, attachTasks } from "./tasks";
 import type {
   WorkoutChartsSettings,
@@ -33,6 +35,19 @@ import type { WorkoutNotes } from "./workoutNotes";
 /** The narrow app `ExerciseLibrary` reads exercise pages from */
 export type LibraryApp = ConstructorParameters<typeof ExerciseLibrary>[0];
 
+/** The part of Obsidian's app `ProgramArchive` writes through (vault, file manager, metadata cache) */
+export type ArchiveApp = ProgramArchiveDeps["app"];
+
+/**
+ * What the one tool that writes (`start_new_program`) writes through: the
+ * notes, and the log with the plugin's backup. Every other tool reads only,
+ * through `WorkoutVault.storage`, which refuses every write.
+ */
+export interface VaultWriter {
+  app: ArchiveApp;
+  storage: LogStorage;
+}
+
 /** What the server reads: the log, the exercise pages and the settings */
 export interface WorkoutVault {
   storage: LogStorage;
@@ -40,6 +55,8 @@ export interface WorkoutVault {
   /** The markdown notes, to read workout notes from */
   notes: WorkoutNotes;
   settings: WorkoutChartsSettings;
+  /** How `start_new_program` writes; absent = this vault can't be written */
+  writer?: VaultWriter;
 }
 
 /**
@@ -163,6 +180,7 @@ export function createWorkoutDataServer(
 
   registerHistoryTools(server, open, tasks);
   registerWorkoutNoteTools(server, open);
+  registerProgramTools(server, open);
   attachSkills(server);
   attachTasks(server, tasks);
 

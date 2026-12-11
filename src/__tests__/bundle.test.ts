@@ -126,6 +126,57 @@ describe("MCP server bundle", () => {
     }
   }, 30_000);
 
+  it("previews and applies start_new_program over stdio, with the plan's messages in English", async () => {
+    const vault = join(scratch, "program-vault");
+    mkdirSync(join(vault, "Workouts"), { recursive: true });
+    mkdirSync(join(vault, ".obsidian/plugins/workout-planner"), { recursive: true });
+    writeFileSync(
+      join(vault, ".obsidian/plugins/workout-planner/data.json"),
+      JSON.stringify({ csvLogFilePath: "log.csv", currentProgramFolder: "Workouts" }),
+    );
+    const log =
+      "date,exercise,reps,weight,volume,origine,workout,timestamp,notes,protocol\n" +
+      "2024-01-15T10:00:00.000Z,Squat,5,100,500,,Legs,1705312800000,,\n";
+    writeFileSync(join(vault, "log.csv"), log);
+    writeFileSync(join(vault, "Workouts/Legs.md"), "```workout-sets\nexercise: Squat\n```\n");
+    writeFileSync(join(vault, "Home.md"), "[[Legs]]\n");
+
+    const client = new Client(
+      { name: "test", version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    );
+    await client.connect(
+      new StdioClientTransport({ command: process.execPath, args: [bundle, vault] }),
+    );
+    const call = async (args: Record<string, unknown>) =>
+      (await client.callTool({ name: "start_new_program", arguments: args })).structuredContent as {
+        status: string;
+        plan: { token: string; days: Array<{ problems: Array<{ errors: string[] }> }> };
+      };
+    try {
+      const twoSessions = await call({
+        archiveName: "Old",
+        days: [{ name: "Push", blocks: [{ type: "workout-session" }, { type: "workout-session" }] }],
+      });
+      const [message] = twoSessions.plan.days[0].problems[1].errors;
+      expect(message).toBeTruthy();
+      expect(message).not.toMatch(/^programs\./);
+
+      const days = [{ name: "Push", blocks: [{ type: "workout-session" }] }];
+      const preview = await call({ archiveName: "Old", days });
+      expect(preview.status).toBe("preview");
+      const done = await call({ archiveName: "Old", days, token: preview.plan.token });
+
+      expect(done.status).toBe("done");
+      expect(readFileSync(join(vault, "Archive/Old/Legs.md"), "utf8")).toMatch(/^---\nid: /);
+      expect(readFileSync(join(vault, "Workouts/Push.md"), "utf8")).toContain("workout-session");
+      expect(readFileSync(join(vault, "Home.md"), "utf8")).toBe("[[Archive/Old/Legs|Legs]]\n");
+      expect(readFileSync(join(vault, "log.csv"), "utf8")).toContain("workoutId");
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+
   it.each([
     ["after the vault", (vault: string) => [vault, "--config-dir", ".config"]],
     ["before the vault", (vault: string) => ["--config-dir", ".config", vault]],

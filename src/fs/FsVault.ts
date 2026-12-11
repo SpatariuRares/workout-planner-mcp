@@ -2,7 +2,9 @@ import { readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 import { DEFAULT_SETTINGS } from "@app/constants/defaults.constants";
 import type { WorkoutChartsSettings } from "@app/types/WorkoutLogData";
+import { VaultLogStorage } from "@app/services/data/LogStorage";
 import type { OpenVault } from "../WorkoutDataServer";
+import { FsApp } from "./FsApp";
 import { FsLibraryApp } from "./FsLibraryApp";
 import { FsLogStorage } from "./FsLogStorage";
 import { FsNotes } from "./FsNotes";
@@ -17,7 +19,10 @@ export interface FsVaultOptions {
 
 /**
  * A vault on disk, opened again on every call so each call reads the files
- * as they are now. Never writes.
+ * as they are now. Only `start_new_program` writes, through `writer`: the
+ * notes through `FsApp`, the log through the plugin's `VaultLogStorage`
+ * (backup first) over it. Every other tool reads through `FsLogStorage`,
+ * which refuses every write.
  */
 export function fsVault(vaultPath: string, options: FsVaultOptions = {}): OpenVault {
   const configDir = options.configDir ?? ".obsidian";
@@ -26,11 +31,13 @@ export function fsVault(vaultPath: string, options: FsVaultOptions = {}): OpenVa
       return Promise.reject(new Error(`Vault folder not found: ${vaultPath}`));
     }
     const settings = readSettings(join(pluginFolder(join(vaultPath, configDir, "plugins")), "data.json"));
+    const app = new FsApp(vaultPath).app;
     return Promise.resolve({
       storage: new FsLogStorage(vaultPath, settings),
       library: new FsLibraryApp(vaultPath),
       notes: new FsNotes(vaultPath),
       settings,
+      writer: { app, storage: new VaultLogStorage(app as never, settings) },
     });
   };
 }

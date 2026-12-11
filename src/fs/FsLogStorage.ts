@@ -8,7 +8,8 @@ import { vaultFile } from "./vaultFiles";
 
 /**
  * The log CSV on disk at `settings.csvLogFilePath` under the vault, read
- * live. The server only reads: every write refuses.
+ * live, for the tools that only read: every write refuses
+ * (`start_new_program` writes through `WorkoutVault.writer` instead).
  */
 export class FsLogStorage implements LogStorage {
   private readonly path: string;
@@ -47,5 +48,5 @@ export class FsLogStorage implements LogStorage {
 }
 
 function readOnly(): Promise<never> {
-  return Promise.reject(new Error("The MCP server never writes the workout log"));
+  return Promise.reject(new Error("The read tools never write the workout log"));
 }

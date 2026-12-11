@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync, type Stats } from "fs";
-import { mkdir, readFile, rename, writeFile } from "fs/promises";
+import { constants, existsSync, readFileSync, readdirSync, realpathSync, statSync, type Stats } from "fs";
+import { access, mkdir, readFile, rename, writeFile } from "fs/promises";
 import { join } from "path";
 import { TFile, TFolder, normalizePath } from "obsidian";
 import * as YAML from "yaml";
@@ -194,15 +194,32 @@ export class FsApp {
       if (rewritten !== text) rewrites.push({ path: note === from ? to : note, text: rewritten });
     }
 
+    // Every note whose links change must be writable before the file moves:
+    // a move whose links can't follow is refused with nothing moved
+    for (const { path } of rewrites) {
+      const current = path === to ? from : path;
+      try {
+        await access(this.full(current), constants.W_OK);
+      } catch (error) {
+        throw new Error(
+          `${from} was not moved: the links in ${current} could not be updated: ${messageOf(error)}`,
+        );
+      }
+    }
+
     await rename(this.full(from), this.full(to));
+    // Past the move, a write that still fails (the file changed in between)
+    // doesn't stop the other notes; the error names every note left behind
+    const failed: string[] = [];
     for (const { path, text } of rewrites) {
       try {
         await writeFile(this.full(path), text);
       } catch (error) {
-        throw new Error(
-          `${from} moved to ${to}, but the links in ${path} could not be updated: ${messageOf(error)}`,
-        );
+        failed.push(`${path} (${messageOf(error)})`);
       }
+    }
+    if (failed.length > 0) {
+      throw new Error(`${from} moved to ${to}, but the links in ${failed.join(", ")} could not be updated`);
     }
   }
 

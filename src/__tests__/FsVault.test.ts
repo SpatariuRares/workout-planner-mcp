@@ -8,6 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
   appendFileSync,
+  chmodSync,
 } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -242,5 +243,34 @@ describe("start_new_program on disk", () => {
     const backups = readdirSync(join(vaultPath, "Log")).filter((n) => n.includes(".backup-"));
     expect(backups).toHaveLength(1);
     expect(read(`Log/${backups[0]}`)).toBe(LOG);
+  });
+
+  it("moves nothing when a note linking to a moving note can't be written, and says so", async () => {
+    vaultPath = makeVault({
+      [DATA_JSON]: JSON.stringify({
+        csvLogFilePath: "Log/workout_logs.csv",
+        currentProgramFolder: "Workouts",
+        programArchiveFolder: "Archive",
+      }),
+      "Log/workout_logs.csv": LOG,
+      "Workouts/Day 1.md": "---\nid: day-1\n---\n```workout-sets\nexercise: Squat\n```\n",
+      "Notes/Hub.md": "[[Workouts/Day 1]]\n",
+    });
+    const preview = await call(vaultPath, { archiveName: "Old" });
+    chmodSync(join(vaultPath, "Notes/Hub.md"), 0o444);
+
+    const out = (await call(vaultPath, { archiveName: "Old", token: preview.plan.token })) as {
+      status: string;
+      moved?: string[];
+      failedAt?: string;
+    };
+
+    expect(out.status).toBe("failed");
+    expect(out.moved).toEqual([]);
+    expect(out.failedAt).toBe("Workouts/Day 1.md");
+    // Nothing moved: the note and the link are where they were
+    expect(existsSync(join(vaultPath, "Workouts/Day 1.md"))).toBe(true);
+    expect(existsSync(join(vaultPath, "Archive/Old/Day 1.md"))).toBe(false);
+    expect(read("Notes/Hub.md")).toBe("[[Workouts/Day 1]]\n");
   });
 });
